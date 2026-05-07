@@ -1,0 +1,11 @@
+.env
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+auth.db
+*.db
+.pytest_cache/
+dist/
+build/
