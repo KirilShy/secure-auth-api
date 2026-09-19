@@ -224,7 +224,7 @@ This ensures a stolen refresh token can only be used once. If an attacker replay
 - [ ] Set `SECRET_KEY` to output of `python -c "import secrets; print(secrets.token_hex(32))"`
 - [ ] Use PostgreSQL instead of SQLite
 - [ ] Run behind HTTPS (nginx / Caddy / cloud load balancer)
-- [ ] Set `allow_origins` in CORS middleware to your frontend domain
+- [ ] Set `CORS_ORIGINS` to your production frontend domains
 - [ ] Add a periodic job to purge expired refresh tokens from the DB
 
 ---
