@@ -5,6 +5,11 @@ services:
       - "8000:8000"
     env_file:
       - .env
+    environment:
+      DATABASE_URL: sqlite:////app/data/auth.db
     volumes:
-      - ./data:/app/data   # SQLite persistence
+      - data:/app/data
     restart: unless-stopped
+
+volumes:
+  data:
