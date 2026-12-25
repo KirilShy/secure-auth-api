@@ -14,7 +14,7 @@ Base.metadata.create_all(bind=engine)
 app = FastAPI(
     title="Auth API",
     description=(
-        "Production-grade authentication microservice.\n\n"
+        "Email and password authentication.\n\n"
         "**Security features:** JWT access tokens (15 min), refresh token rotation, "
         "bcrypt (12 rounds), SHA-256 token hashing in DB, account lockout after 5 failed attempts, "
         "per-IP rate limiting, security response headers."
@@ -31,7 +31,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
 

@@ -3,9 +3,8 @@ from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from app.config import settings
 from app.models.user import RefreshToken, User
-from app.services.security import hash_password, hash_token, verify_password
+from app.services.security import DUMMY_HASH, hash_password, hash_token, verify_password
 from app.services.token_service import (
     create_access_token,
     create_refresh_token,
@@ -38,12 +37,9 @@ def register_user(db: Session, email: str, password: str) -> User:
 def login_user(db: Session, email: str, password: str) -> tuple[str, str, int]:
     user = db.query(User).filter(User.email == email.lower()).first()
 
-    # Always run bcrypt even when user doesn't exist — prevents timing attacks
-    # that would reveal valid emails via response-time differences.
-    candidate_hash = user.password_hash if user else hash_password("timing-attack-dummy")
-
     if not user:
-        verify_password(password, candidate_hash)
+        # Same work as a wrong password, so response time doesn't reveal which emails exist.
+        verify_password(password, DUMMY_HASH)
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
     if not user.is_active:
@@ -58,7 +54,10 @@ def login_user(db: Session, email: str, password: str) -> tuple[str, str, int]:
         )
 
     if not verify_password(password, user.password_hash):
-        user.failed_attempts += 1
+        # Incremented by the database, so parallel guesses can't overwrite each other's count.
+        user.failed_attempts = User.failed_attempts + 1
+        db.flush()
+        db.refresh(user)
         if user.failed_attempts >= _MAX_ATTEMPTS:
             user.locked_until    = _utcnow() + timedelta(minutes=_LOCKOUT_MINUTES)
             user.failed_attempts = 0
@@ -81,16 +80,19 @@ def refresh_tokens(db: Session, raw_refresh_token: str) -> tuple[str, str, int]:
     except ValueError as exc:
         raise HTTPException(status_code=401, detail=str(exc))
 
-    token_record = (
+    # Checking and revoking in one UPDATE means that of two simultaneous requests
+    # with the same token, only one can find it unrevoked.
+    claimed = (
         db.query(RefreshToken)
         .filter(
             RefreshToken.token_hash == hash_token(raw_refresh_token),
-            RefreshToken.revoked == False,
+            RefreshToken.revoked.is_(False),
         )
-        .first()
+        .update({"revoked": True}, synchronize_session=False)
     )
+    db.commit()
 
-    if not token_record:
+    if not claimed:
         # Token reuse detected — attacker or duplicated request.
         # Revoke every session for this user as a precaution.
         user_id = payload.get("sub")
@@ -101,13 +103,9 @@ def refresh_tokens(db: Session, raw_refresh_token: str) -> tuple[str, str, int]:
             db.commit()
         raise HTTPException(status_code=401, detail="Refresh token already used or revoked")
 
-    user = db.query(User).filter(User.id == token_record.user_id).first()
+    user = db.query(User).filter(User.id == payload["sub"]).first()
     if not user or not user.is_active:
         raise HTTPException(status_code=401, detail="User not found or inactive")
-
-    # Invalidate the used token before issuing new ones (rotation)
-    token_record.revoked = True
-    db.commit()
 
     return _issue_token_pair(db, user)
 
@@ -128,7 +126,7 @@ def logout_user(db: Session, raw_refresh_token: str) -> None:
 def logout_all_sessions(db: Session, user_id: str) -> int:
     count = (
         db.query(RefreshToken)
-        .filter(RefreshToken.user_id == user_id, RefreshToken.revoked == False)
+        .filter(RefreshToken.user_id == user_id, RefreshToken.revoked.is_(False))
         .update({"revoked": True})
     )
     db.commit()

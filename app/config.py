@@ -1,8 +1,10 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    secret_key: str = "dev-insecure-secret-replace-this-in-production"
+    # No default on purpose: a deployment without its own key must not start.
+    secret_key: str = Field(min_length=32)
     access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 7
     database_url: str = "sqlite:///./auth.db"
